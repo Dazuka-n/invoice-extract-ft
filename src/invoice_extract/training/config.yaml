@@ -1,0 +1,33 @@
+# QLoRA fine-tune of Qwen2.5-3B-Instruct with Unsloth. ADR-001 (model), ADR-002 (Unsloth).
+# Consumed by `python -m invoice_extract.training.train --config <this file>`.
+
+base_model: unsloth/Qwen2.5-3B-Instruct-bnb-4bit
+max_seq_length: 4096
+seed: 42
+
+data:
+  train: data/splits/train.jsonl
+  val: data/splits/val.jsonl
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+
+train:
+  learning_rate: 2.0e-4
+  num_train_epochs: 2
+  per_device_train_batch_size: 4
+  gradient_accumulation_steps: 4
+  warmup_ratio: 0.03
+  lr_scheduler_type: cosine
+  bf16: true
+  eval_steps: 50
+  logging_steps: 10
+  save_steps: 200
+
+# W&B project is read from WANDB_PROJECT (see .env.example); run name from WANDB_NAME if set.
+output_dir: outputs
+merged_dir: outputs/merged         # what vLLM serves
+save_gguf_q8: false                # optional: outputs/gguf for llama.cpp / Ollama demos

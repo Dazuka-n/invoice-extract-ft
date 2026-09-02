@@ -1,0 +1,17 @@
+# vLLM OpenAI-compatible server for the fine-tuned model.
+# Nothing is copied in: the merged 16-bit model from `make train` is bind-mounted at /models/merged
+# (see compose.yml). Flags are mirrored in infra/runpod/serve.sh; keep the two in sync.
+FROM vllm/vllm-openai:latest
+
+EXPOSE 8001
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --retries=5 \
+    CMD curl -fsS http://localhost:8001/health || exit 1
+
+ENTRYPOINT ["python3", "-m", "vllm.entrypoints.openai.api_server", \
+    "--model", "/models/merged", \
+    "--served-model-name", "invoice-extract-qwen2.5-3b", \
+    "--max-model-len", "4096", \
+    "--guided-decoding-backend", "xgrammar", \
+    "--gpu-memory-utilization", "0.85", \
+    "--port", "8001"]

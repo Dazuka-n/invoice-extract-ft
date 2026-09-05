@@ -1,0 +1,37 @@
+# `make serve` == `docker compose -f infra/docker/compose.yml up vllm`
+# Requires the NVIDIA Container Toolkit on the host.
+#
+# Serving from a Hugging Face Hub repo instead of the local outputs/merged directory
+# (after `huggingface-cli upload <user>/invoice-extract-qwen2.5-3b outputs/merged`):
+#   1. delete the ../../outputs/merged bind mount below;
+#   2. override the entrypoint, keeping every flag from Dockerfile.vllm except --model:
+#        entrypoint: ["python3", "-m", "vllm.entrypoints.openai.api_server",
+#                     "--model", "<user>/invoice-extract-qwen2.5-3b",
+#                     "--served-model-name", "invoice-extract-qwen2.5-3b", ...]
+#   3. set HF_TOKEN in the environment for a private repo.
+#   The hf-cache volume keeps the download across container restarts.
+services:
+  vllm:
+    build:
+      context: .
+      dockerfile: Dockerfile.vllm
+    image: invoice-extract-vllm:local
+    ports:
+      - "8001:8001"
+    volumes:
+      - ../../outputs/merged:/models/merged:ro
+      - hf-cache:/root/.cache/huggingface
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+    ipc: host  # vLLM workers share tensors via /dev/shm
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    restart: unless-stopped
+
+volumes:
+  hf-cache:

@@ -1,0 +1,98 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  UV_FROZEN: "1"
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --extra dev
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --extra dev
+      - run: uv run pytest tests/unit --cov --cov-report=xml --cov-report=term
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage.xml
+
+  # Renders every invoice layout once; catches a template that stopped producing text
+  # consistent with its gold JSON (the whole premise of ADR-003).
+  template-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --extra dev
+      - run: uv run python -m invoice_extract.data.templates
+
+  # secrets.* is not allowed in a job-level `if`, so surface the check as an output.
+  # The eval needs both a reachable vLLM endpoint (repo variable) and an Anthropic key.
+  preflight:
+    runs-on: ubuntu-latest
+    outputs:
+      can_eval: ${{ steps.check.outputs.can_eval }}
+    steps:
+      - id: check
+        env:
+          KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          URL: ${{ vars.VLLM_BASE_URL }}
+        run: |
+          if [ -n "$KEY" ] && [ -n "$URL" ]; then
+            echo "can_eval=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "can_eval=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::eval-gate skipped: set repo variable VLLM_BASE_URL and secret ANTHROPIC_API_KEY"
+          fi
+
+  eval-gate:
+    needs: [lint, unit, preflight]
+    if: needs.preflight.outputs.can_eval == 'true'
+    runs-on: ubuntu-latest
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      VLLM_BASE_URL: ${{ vars.VLLM_BASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --extra dev
+      # data/splits is gitignored: build a small synthetic test set in-job (~60 generator calls).
+      - run: uv run invoice-extract generate --n 60
+      - run: uv run invoice-extract filter
+      - run: uv run invoice-extract eval --system finetuned --limit 50
+      - run: uv run python -m invoice_extract.evals.gate --baseline tests/evals/baseline.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-results
+          path: eval-results/

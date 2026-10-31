@@ -1,0 +1,18 @@
+# The vLLM image copies nothing (model is bind-mounted), so this is a safety net
+# against accidentally shipping secrets or multi-GB artefacts into a build context.
+.env
+.venv/
+.git/
+data/
+outputs/
+wandb/
+eval-results/
+tests/
+docs/
+**/__pycache__/
+*.pyc
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+htmlcov/
+uv.lock

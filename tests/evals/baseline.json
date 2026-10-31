@@ -1,0 +1,6 @@
+{
+  "_note": "Placeholder. Fill from eval-results/finetuned-*.json after the first real run. The CI gate (invoice_extract.evals.gate.check_regression) only runs when the ANTHROPIC_API_KEY secret and the VLLM_BASE_URL repository variable are set.",
+  "finetuned": {
+    "doc_exact_match_rate": 0.0
+  }
+}
